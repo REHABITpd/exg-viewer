@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 BLE EXG Viewer</title>
+  <style>
+    body { font-family: Arial; padding: 20px; background:#f7f7f7; }
+    #connectBtn { padding: 10px 20px; font-size: 18px; border: none; background:#007bff; color:white; border-radius:8px; }
+    #status { margin-top: 20px; font-size: 18px; }
+    #dataBox { margin-top: 20px; background:#fff; padding:15px; border-radius:8px; height:200px; overflow:auto; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <h2>ESP32 EXG BLE Live Stream</h2>
+  <button id="connectBtn">Connect to ESP32</button>
+  <div id="status">Status: Not connected</div>
+  <div id="dataBox"></div>
+
+<script>
+const SERVICE_UUID = "0804d1ad-23e0-4122-b615-dc5e793b8c99";
+const CHARACTERISTIC_UUID = "980d0c33-ada0-4a16-a6f5-499477dcfefd";
+
+let characteristic;
+let dataBox = document.getElementById("dataBox");
+let statusBox = document.getElementById("status");
+
+document.getElementById("connectBtn").addEventListener("click", async () => {
+  try {
+    statusBox.textContent = "Status: Requesting Device...";
+
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }]
+    });
+
+    statusBox.textContent = "Status: Connecting...";
+    const server = await device.gatt.connect();
+
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    characteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+    await characteristic.startNotifications();
+    characteristic.addEventListener("characteristicvaluechanged", handleNotification);
+
+    statusBox.textContent = "Status: Connected & Streaming";
+
+  } catch (error) {
+    statusBox.textContent = "Error: " + error;
+  }
+});
+
+function handleNotification(event) {
+  let value = event.target.value;
+
+  let samples = [];
+  for (let i = 0; i < value.byteLength; i += 2) {
+    samples.push(value.getInt16(i, true));
+  }
+
+  dataBox.innerHTML += samples.join(", ") + "<br>";
+  dataBox.scrollTop = dataBox.scrollHeight;
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Existing JS above...
+let ctx = document.createElement('canvas');
+ctx.id = "chart";
+document.body.appendChild(ctx);
+
+let chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [{ label: 'EXG Signal', data: [], borderWidth: 1 }]
+  },
+  options: { animation: false, responsive: true }
+});
+
+function handleNotification(event) {
+  let value = event.target.value;
+  let samples = [];
+
+  for (let i = 0; i < value.byteLength; i += 2) {
+    samples.push(value.getInt16(i, true));
+  }
+
+  dataBox.innerHTML += samples.join(", ") + "<br>";
+  dataBox.scrollTop = dataBox.scrollHeight;
+
+  let sample = samples[1] ?? samples[0];
+  chart.data.labels.push('');
+  chart.data.datasets[0].data.push(sample);
+  if (chart.data.labels.length > 500) {
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+  }
+  chart.update();
+}
+</script>
+</body>
+</html>
